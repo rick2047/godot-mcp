@@ -214,6 +214,46 @@ class GodotServer {
     return true;
   }
 
+  private isWindowsExecutablePath(path: string): boolean {
+    return /\.exe$/i.test(path);
+  }
+
+  private toWslPath(path: string): string {
+    const normalized = path.replace(/\\/g, '/');
+    const match = normalized.match(/^([a-zA-Z]):\/(.*)$/);
+    if (!match) {
+      return path;
+    }
+
+    const drive = match[1].toLowerCase();
+    const rest = match[2];
+    return `/mnt/${drive}/${rest}`;
+  }
+
+  private toWindowsPath(path: string): string {
+    const normalized = path.replace(/\\/g, '/');
+    const match = normalized.match(/^\/mnt\/([a-zA-Z])\/(.*)$/);
+    if (!match) {
+      return path;
+    }
+
+    const drive = match[1].toUpperCase();
+    const rest = match[2].replace(/\//g, '\\\\');
+    return `${drive}:\\${rest}`;
+  }
+
+  private resolveProjectPaths(projectPath: string): { hostProjectPath: string; godotProjectPath: string } {
+    const hostProjectPath = this.toWslPath(projectPath);
+
+    if (this.godotPath && this.isWindowsExecutablePath(this.godotPath)) {
+      const godotProjectPath = this.toWindowsPath(hostProjectPath);
+      this.logDebug(`Resolved project path for Windows Godot: host=${hostProjectPath}, godot=${godotProjectPath}`);
+      return { hostProjectPath, godotProjectPath };
+    }
+
+    this.logDebug(`Resolved project path for host Godot: ${hostProjectPath}`);
+    return { hostProjectPath, godotProjectPath: hostProjectPath };
+  }
   /**
    * Synchronous validation for constructor use
    * This is a quick check that only verifies file existence, not executable validity
@@ -492,6 +532,8 @@ class GodotServer {
       }
     }
 
+    const { godotProjectPath } = this.resolveProjectPaths(projectPath);
+
     try {
       // Serialize the snake_case parameters to a valid JSON string
       const paramsJson = JSON.stringify(snakeCaseParams);
@@ -501,7 +543,7 @@ class GodotServer {
       const args = [
         '--headless',
         '--path',
-        projectPath,  // Safe: passed as argument, not interpolated into shell command
+        godotProjectPath,  // Safe: passed as argument, not interpolated into shell command
         '--script',
         this.operationsScriptPath,
         operation,
@@ -994,8 +1036,10 @@ class GodotServer {
         }
       }
 
+      const { hostProjectPath, godotProjectPath } = this.resolveProjectPaths(args.projectPath);
+
       // Check if the project directory exists and contains a project.godot file
-      const projectFile = join(args.projectPath, 'project.godot');
+      const projectFile = join(hostProjectPath, 'project.godot');
       if (!existsSync(projectFile)) {
         return this.createErrorResponse(
           `Not a valid Godot project: ${args.projectPath}`,
@@ -1007,7 +1051,7 @@ class GodotServer {
       }
 
       this.logDebug(`Launching Godot editor for project: ${args.projectPath}`);
-      const process = spawn(this.godotPath, ['-e', '--path', args.projectPath], {
+      const process = spawn(this.godotPath, ['-e', '--path', godotProjectPath], {
         stdio: 'pipe',
       });
 
@@ -1059,8 +1103,24 @@ class GodotServer {
     }
 
     try {
+      // Ensure godotPath is set
+      if (!this.godotPath) {
+        await this.detectGodotPath();
+        if (!this.godotPath) {
+          return this.createErrorResponse(
+            'Could not find a valid Godot executable path',
+            [
+              'Ensure Godot is installed correctly',
+              'Set GODOT_PATH environment variable to specify the correct path',
+            ]
+          );
+        }
+      }
+
+      const { hostProjectPath, godotProjectPath } = this.resolveProjectPaths(args.projectPath);
+
       // Check if the project directory exists and contains a project.godot file
-      const projectFile = join(args.projectPath, 'project.godot');
+      const projectFile = join(hostProjectPath, 'project.godot');
       if (!existsSync(projectFile)) {
         return this.createErrorResponse(
           `Not a valid Godot project: ${args.projectPath}`,
@@ -1077,7 +1137,7 @@ class GodotServer {
         this.activeProcess.process.kill();
       }
 
-      const cmdArgs = ['-d', '--path', args.projectPath];
+      const cmdArgs = ['-d', '--path', godotProjectPath];
       if (args.scene && this.validatePath(args.scene)) {
         this.logDebug(`Adding scene parameter: ${args.scene}`);
         cmdArgs.push(args.scene);
