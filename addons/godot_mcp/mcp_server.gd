@@ -6,6 +6,7 @@ var base_port := 9080
 var port := 9080        # Actual bound port (may differ from base_port if taken)
 var max_port_scan := 5  # Try 9080..9084
 var handshake_timeout := 3000 # ms
+var bind_address := "127.0.0.1" # Bind to loopback by default
 var debug_mode := true
 var log_detailed := true  # Enable detailed logging
 var command_handler = null  # Command handler reference
@@ -56,7 +57,7 @@ func _enter_tree():
 	# Start WebSocket server — try base_port..base_port+max_port_scan-1
 	var bound := false
 	for try_port in range(base_port, base_port + max_port_scan):
-		var err = tcp_server.listen(try_port)
+		var err = tcp_server.listen(try_port, bind_address)
 		if err == OK:
 			port = try_port
 			bound = true
@@ -65,7 +66,7 @@ func _enter_tree():
 			print("Port %d taken (err %d), trying next..." % [try_port, err])
 	
 	if bound:
-		print("MCP WebSocket listening on port %d" % port)
+		print("MCP WebSocket listening on %s:%d" % [bind_address, port])
 		set_process(true)
 	else:
 		printerr("Failed to bind any port from %d to %d" % [base_port, base_port + max_port_scan - 1])
@@ -119,7 +120,7 @@ func get_client_count() -> int:
 func start_server() -> int:
 	if tcp_server.is_listening():
 		return OK
-	var err = tcp_server.listen(port)
+	var err = tcp_server.listen(port, bind_address)
 	if err == OK:
 		set_process(true)
 	return err
@@ -312,5 +313,4 @@ func send_response(client_id: int, response: Dictionary) -> int:
 		print("Error sending response to client %d: %d" % [client_id, result])
 	
 	return result
-
 

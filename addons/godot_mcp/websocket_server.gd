@@ -11,6 +11,7 @@ var tcp_server = TCPServer.new()
 var peers = {}
 var pending_peers = []
 var _port = 9080
+var _bind_address = "127.0.0.1" # Bind to loopback by default
 var refuse_new_connections = false
 var handshake_timeout = 3000 # ms
 
@@ -38,10 +39,10 @@ func start_server() -> int:
 	if is_server_active():
 		return ERR_ALREADY_IN_USE
 	
-	var err = tcp_server.listen(_port)
+	var err = tcp_server.listen(_port, _bind_address)
 	if err == OK:
 		set_process(true)
-		print("MCP WebSocket server started on port %d" % _port)
+		print("MCP WebSocket server started on %s:%d" % [_bind_address, _port])
 	else:
 		print("Failed to start MCP WebSocket server: %d" % err)
 	
